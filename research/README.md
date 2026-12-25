@@ -1,6 +1,6 @@
 # Temporal Memory Protocol research
 
-These studies started with [TMP 0.1.0](https://github.com/anoopkcn/temporal-memory-protocol/blob/db25a227a9e7b9f4b3aab51ae83c436012cbeabe/SPECIFICATION.md). The [working draft](../SPECIFICATION.md#one-rule-for-every-view) now defines a single rule for current and historical queries. The studies are optional. Their storage and exchange formats are outside the specification.
+These studies started with [TMP 0.1.0](https://github.com/anoopkcn/temporal-memory-protocol/blob/db25a227a9e7b9f4b3aab51ae83c436012cbeabe/SPECIFICATION.md). [TMP 0.2.0](../SPECIFICATION.md#one-rule-for-every-view) defines a single rule for current and historical queries. The studies are optional. Their storage and exchange formats are outside the specification.
 
 ## Original findings
 

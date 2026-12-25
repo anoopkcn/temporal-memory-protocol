@@ -1,0 +1,75 @@
+name: TMP checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Run both adapters and compare their answers
+        run: |
+          node conformance/check.cjs
+          node conformance/check.cjs -- python3 implementations/reader.py
+          node --test conformance/readers.test.cjs
+
+  documentation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check local links and section anchors
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8
+        with:
+          args: --offline --include-fragments --no-progress './**/*.md'
+      - name: Check the release tag against the specification and notes
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -Fq "**Version $version," SPECIFICATION.md
+          grep -Fq "## $version " CHANGELOG.md
+          test -s "releases/$GITHUB_REF_NAME.md"
+
+  lorebin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check out Lorebin 0.20.2
+        uses: actions/checkout@v7
+        with:
+          repository: anoopkcn/lorebin
+          ref: 6049d4220e8ca89ac0630edda14c1299751247ab
+          path: lorebin
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29
+        with:
+          version: 0.17.1
+      - name: Build Lorebin
+        working-directory: lorebin
+        run: zig build
+      - name: Check current views against the CLI
+        env:
+          LOREBIN_BIN: ${{ github.workspace }}/lorebin/zig-out/bin/lorebin
+        run: node --test implementations/check-lorebin.cjs

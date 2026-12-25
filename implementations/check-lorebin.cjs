@@ -48,7 +48,7 @@ function conditions(context) {
   return Object.entries(context).flatMap(([key, value]) => ['--context', key + '=' + value])
 }
 
-test('Lorebin and the draft agree on all 729 two-key comparisons', t => {
+test('Lorebin and the TMP reader agree on all 729 two-key comparisons', t => {
   const { run, read } = project(t)
   const values = [null, 'a', 'b']
   const contexts = values.flatMap(site => values.map(os =>

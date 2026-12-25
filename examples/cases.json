@@ -226,7 +226,115 @@
       ],
       "queries": [{"at": 1}, {"at": 0}, {}],
       "expect": ["conflict", {"R": "R1"}, "conflict"]
+    },
+    {
+      "name": "A revised fact settles standing even when the note has been removed",
+      "types": {"F": "fact", "N": "note"},
+      "baseline": 0, "latest": 2,
+      "changes": [
+        {"at": 0, "set": {
+          "N": {"rev": "N1", "statement": "reading"},
+          "F": {"rev": "F1", "statement": "claim", "assessment": {"fact": "claim", "note": "N", "observation": "reading"}}
+        }},
+        {"at": 1, "set": {"N": null}},
+        {"at": 2, "set": {"F": {"rev": "F2", "statement": "correction", "assessment": {"fact": "claim", "note": "N", "observation": "reading"}}}}
+      ],
+      "queries": [
+        {"read": "standing", "target": "F"},
+        {"at": 1, "read": "standing", "target": "F"},
+        {"at": 0, "read": "standing", "target": "F"}
+      ],
+      "expect": ["historical", "unavailable", "current"]
+    },
+    {
+      "name": "A review survives a label change but only approves one submission",
+      "types": {"T": "task"},
+      "baseline": 0, "latest": 4,
+      "changes": [
+        {"at": 0, "set": {"T": {"rev": "T1", "submission": "S1"}}},
+        {"at": 1, "set": {"T": {"rev": "T2", "submission": "S1", "approved": "S1"}}},
+        {"at": 2, "set": {"T": {"rev": "T3", "submission": "S1", "approved": "S1", "tags": ["urgent"]}}},
+        {"at": 3, "set": {"T": {"rev": "T4", "submission": "S2", "approved": "S1"}}},
+        {"at": 4, "set": {"T": {"rev": "T5", "submission": "S2", "approved": "S2"}}}
+      ],
+      "queries": [
+        {"at": 0, "read": "approved", "target": "T"},
+        {"at": 1, "read": "approved", "target": "T"},
+        {"at": 2, "read": "approved", "target": "T"},
+        {"read": "approved", "target": "T"},
+        {"at": 3, "read": "approved", "target": "T"}
+      ],
+      "expect": [false, true, true, true, false]
+    },
+    {
+      "name": "An unknown task action only limits questions that depend on it",
+      "types": {"P": "task", "D": "task", "T": "task"},
+      "baseline": 0, "latest": 1,
+      "changes": [
+        {"at": 0, "set": {
+          "P": {"rev": "P1", "result": "completed"},
+          "D": {"rev": "D1", "requires": ["P"]},
+          "T": {"rev": "T1"}
+        }},
+        {"at": 1, "set": {"P": {"rev": "P2", "result": "completed", "actions": ["custom-outcome"]}}}
+      ],
+      "queries": [
+        {"read": "unmet", "target": "D"},
+        {"at": 0, "read": "unmet", "target": "D"},
+        {"read": "unmet", "target": "T"},
+        {"read": "duration", "target": "T"},
+        {}
+      ],
+      "expect": ["unsupported", [], [], "unsupported", {"P": "P2", "D": "D1", "T": "T1"}]
+    },
+    {
+      "name": "An unknown closure is different from a missing prerequisite",
+      "types": {"P": "task", "D": "task"},
+      "baseline": 0, "latest": 1,
+      "changes": [
+        {"at": 0, "set": {"P": {"rev": "P1", "result": "unknown"}, "D": {"rev": "D1", "requires": ["P"]}}},
+        {"at": 1, "set": {"P": null}}
+      ],
+      "queries": [{"at": 0, "read": "unmet", "target": "D"}, {"read": "unmet", "target": "D"}],
+      "expect": [["P"], "unavailable"]
     }
+  ],
+  "transactions": [
+    {
+      "name": "Retrying a change after another write preserves both generations",
+      "initial": {"A": 0, "B": 0},
+      "steps": [
+        {"id": "x", "expected": {"A": 0, "B": 0}, "tag": "first", "expect": ["applied", 1, {"A": 1, "B": 1}]},
+        {"id": "y", "expected": {"B": 1}, "tag": "later", "expect": ["applied", 2, {"A": 1, "B": 2}]},
+        {"id": "x", "expected": {"B": 0, "A": 0}, "tag": "first", "expect": ["replayed", 2, {"A": 1, "B": 2}]},
+        {"id": "x", "expected": {"A": 1}, "tag": "different", "expect": ["rejected", 2, {"A": 1, "B": 2}]}
+      ]
+    },
+    {
+      "name": "One stale target prevents every change in a transaction",
+      "initial": {"A": 3, "B": 5},
+      "steps": [
+        {"id": "x", "expected": {"A": 3, "B": 4}, "tag": "urgent", "expect": ["rejected", 0, {"A": 3, "B": 5}]},
+        {"id": "y", "expected": {"A": 3, "B": 5}, "tag": "urgent", "expect": ["applied", 1, {"A": 4, "B": 6}]},
+        {"id": "z", "expected": {"A": 3}, "tag": "later", "expect": ["rejected", 1, {"A": 4, "B": 6}]},
+        {"id": "y", "expected": {"A": 3, "B": 5}, "tag": "other", "expect": ["rejected", 1, {"A": 4, "B": 6}]}
+      ]
+    }
+  ],
+  "cycles": [
+    {"relation": "requires", "links": [["A", "B"], ["B", "C"]], "add": [["C", "A"]], "expect": "rejected"},
+    {"relation": "requires", "links": [["A", "B"], ["B", "C"]], "add": [["A", "C"]], "expect": "applied"},
+    {"relation": "requires", "links": [], "add": [["A", "A"]], "expect": "rejected"},
+    {"relation": "extends", "links": [["A", "B"]], "add": [["B", "C"], ["C", "A"]], "expect": "rejected"},
+    {"relation": "supersedes", "links": [["B", "A"]], "add": [["A", "B"]], "expect": "rejected"},
+    {"relation": "supersedes", "links": [["B", "A"]], "add": [["C", "B"]], "expect": "applied"}
+  ],
+  "replacements": [
+    {"target": "A", "available": ["A", "B", "C"], "supersedes": [["C", "B"], ["B", "A"]], "expect": {"id": "C"}},
+    {"target": "A", "available": ["A", "B", "C"], "supersedes": [["B", "A"], ["C", "A"]], "expect": "conflict"},
+    {"target": "A", "available": ["A", "B"], "supersedes": [["B", "A"], ["A", "B"]], "expect": "conflict"},
+    {"target": "A", "available": ["A", "B"], "supersedes": [["B", "A"], ["C", "B"]], "expect": "unavailable"},
+    {"target": "A", "available": ["A", "B", "C"], "supersedes": [["B", "C"], ["C", "B"]], "expect": {"id": "A"}}
   ],
   "applicability": [
     {"fact": {"site": "studio"}, "note": {"site": "studio", "run": "24"}, "query": {}, "expect": "here"},

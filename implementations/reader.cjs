@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict')
+const { isDeepStrictEqual } = require('node:util')
 
 function applicability(fact, note, query) {
   const keys = new Set([...Object.keys(fact), ...Object.keys(query)])
@@ -140,6 +141,7 @@ function views({ baseline, latest, changes, queries }) {
     const item = records.get(target)
     if (!item) return 'absent'
     if (read === 'tags') return item.tags ?? []
+    if (read === 'approved') return item.submission !== undefined && item.approved === item.submission
     if (read === 'check') {
       const { id, started, result = null, note = null } = item.check
       const phase = result !== null ? 'ended' : started ? 'in_progress' : 'planned'
@@ -154,14 +156,64 @@ function views({ baseline, latest, changes, queries }) {
     if (read === 'unmet') {
       const required = item.requires ?? []
       if (required.some(id => !records.has(id))) return 'unavailable'
+      if (required.some(id => records.get(id).actions?.length)) return 'unsupported'
       return required.filter(id => records.get(id).result !== 'completed')
     }
     if (read === 'choice') {
       const base = records.get(item.base)
       return base ? ruleChoice(base.approval, item) : 'unavailable'
     }
-    throw new Error('Unknown view query ' + read)
+    return 'unsupported'
   })
+}
+
+function transactions({ initial, steps }) {
+  const generations = { ...initial }
+  const accepted = new Map()
+  return steps.map(request => {
+    const { id, expected } = request
+    let outcome = 'rejected'
+    if (accepted.has(id)) {
+      if (isDeepStrictEqual(accepted.get(id), request)) outcome = 'replayed'
+    } else if (Object.entries(expected).every(([key, value]) => generations[key] === value)) {
+      for (const key of Object.keys(expected)) generations[key]++
+      accepted.set(id, request)
+      outcome = 'applied'
+    }
+    return [outcome, accepted.size, { ...generations }]
+  })
+}
+
+function cycles({ links, add }) {
+  const graph = new Map()
+  for (const [from, to] of [...links, ...add]) {
+    if (!graph.has(from)) graph.set(from, [])
+    graph.get(from).push(to)
+  }
+  for (const [from, to] of add) {
+    const reachable = new Set([to])
+    for (const id of reachable) {
+      if (id === from) return 'rejected'
+      for (const next of graph.get(id) ?? []) reachable.add(next)
+    }
+  }
+  return 'applied'
+}
+
+function replacements({ target, available, supersedes }) {
+  const seen = new Set()
+  while (available.includes(target)) {
+    if (seen.has(target)) return 'conflict'
+    seen.add(target)
+    const successors = new Set()
+    for (const [next, previous] of supersedes) {
+      if (previous === target) successors.add(next)
+    }
+    if (successors.size === 0) return { id: target }
+    if (successors.size > 1) return 'conflict'
+    target = successors.values().next().value
+  }
+  return 'unavailable'
 }
 
 function ruleChoice(base, rule) {
@@ -209,6 +261,9 @@ const allowed = {
 
 const readers = {
   views,
+  transactions,
+  cycles,
+  replacements,
   histories({ initial, steps }) {
     const view = history(initial)
     return steps.map(step => {

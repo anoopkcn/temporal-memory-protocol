@@ -1,5 +1,6 @@
 import json
 import sys
+from graphlib import CycleError, TopologicalSorter
 
 
 def histories(initial, steps):
@@ -81,6 +82,8 @@ def views(types, baseline, latest, changes, queries):
             return "absent"
         if kind == "tags":
             return item.get("tags", [])
+        if kind == "approved":
+            return "submission" in item and item.get("approved") == item["submission"]
         if kind == "check":
             check = item["check"]
             phase = "in_progress" if check.get("started") else "planned"
@@ -96,22 +99,65 @@ def views(types, baseline, latest, changes, queries):
                 return "unavailable"
             return "current" if note["statement"] == review["observation"] else "historical"
         if kind == "unmet":
-            unmet = []
-            for key in item.get("requires", []):
-                task = select(key)
-                if task is None:
-                    return "unavailable"
-                if task.get("result") != "completed":
-                    unmet.append(key)
-            return unmet
+            required = [(key, select(key)) for key in item.get("requires", [])]
+            if any(task is None for _, task in required):
+                return "unavailable"
+            if any(task.get("actions") for _, task in required):
+                return "unsupported"
+            return [key for key, task in required if task.get("result") != "completed"]
         if kind == "choice":
             base = select(item["base"])
             if base is None:
                 return "unavailable"
             return rule_choice(base["approval"], item["extends"], item["state"], item.get("fallback"))
-        raise ValueError(kind)
+        return "unsupported"
 
     return [answer(query) for query in queries]
+
+
+def transactions(initial, steps):
+    generations = dict(initial)
+    accepted = {}
+    answers = []
+    for request in steps:
+        key = request["id"]
+        expected = request["expected"]
+        if key in accepted:
+            outcome = "replayed" if request == accepted[key] else "rejected"
+        elif expected.items() <= generations.items():
+            generations.update({target: value + 1 for target, value in expected.items()})
+            accepted[key] = request
+            outcome = "applied"
+        else:
+            outcome = "rejected"
+        answers.append([outcome, len(accepted), dict(generations)])
+    return answers
+
+
+def cycles(relation, links, add):
+    graph = TopologicalSorter()
+    for source, target in links + add:
+        graph.add(source, target)
+    try:
+        graph.prepare()
+    except CycleError:
+        return "rejected"
+    return "applied"
+
+
+def replacements(target, available, supersedes):
+    successors = {}
+    for new, old in supersedes:
+        successors.setdefault(old, set()).add(new)
+    remaining = set(available)
+    while target in remaining:
+        remaining.remove(target)
+        if target not in successors:
+            return {"id": target}
+        if len(successors[target]) != 1:
+            return "conflict"
+        target, = successors[target]
+    return "conflict" if target in available else "unavailable"
 
 
 def applicability(fact, note, query):
@@ -196,6 +242,9 @@ def relationships(**row):
 def answer(groups):
     readers = {
         "views": views,
+        "transactions": transactions,
+        "cycles": cycles,
+        "replacements": replacements,
         "histories": histories,
         "applicability": applicability,
         "rules": rules,

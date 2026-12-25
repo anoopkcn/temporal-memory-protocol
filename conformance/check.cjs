@@ -7,7 +7,7 @@ function split(group, row) {
     const { history, closed, satisfied } = row
     return [{ history }, { closed, satisfied }]
   }
-  if (group === 'histories' || group === 'rules') {
+  if (group === 'histories' || group === 'rules' || group === 'transactions') {
     const { name, steps, ...input } = row
     input.steps = steps.map(({ expect, ...step }) => {
       if (group === 'histories') step.read = Object.keys(expect)
@@ -57,16 +57,13 @@ function check(actual, expected) {
 function main(args) {
   const usage = 'Usage: node conformance/check.cjs [--group NAME] [-- COMMAND ...]'
   let groups = Object.keys(cases)
-  let command = [process.execPath, require.resolve('../implementations/reader.cjs')]
   if (args[0] === '--group') {
     if (!args[1]) throw new Error(usage)
     groups = [args[1]]
     args = args.slice(2)
   }
-  if (args.length) {
-    if (args[0] !== '--' || !args[1]) throw new Error(usage)
-    command = args.slice(1)
-  }
+  if (args.length && (args[0] !== '--' || !args[1])) throw new Error(usage)
+  const command = args.length ? args.slice(1) : [process.execPath, require.resolve('../implementations/reader.cjs')]
   const { input, expected } = prepare(groups)
   const actual = run(command, input)
   check(actual, expected)

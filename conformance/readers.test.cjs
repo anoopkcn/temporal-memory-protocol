@@ -1,4 +1,8 @@
 const assert = require('node:assert/strict')
+const { execFileSync } = require('node:child_process')
+const { copyFileSync, mkdirSync, mkdtempSync, rmSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
 const test = require('node:test')
 const { prepare, run, check } = require('./check.cjs')
 const cases = require('../examples/cases.json')
@@ -13,6 +17,18 @@ test('Both readers answer every example without receiving expected answers', () 
   assert.doesNotMatch(JSON.stringify(input), /"(expect|closed|satisfied|name)":/)
   check(answer(input), expected)
   check(python(input), expected)
+})
+
+test('An external adapter needs only the runner and case file', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'tmp-adapter-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  for (const dir of ['conformance', 'examples']) mkdirSync(join(cwd, dir))
+  copyFileSync(require.resolve('./check.cjs'), join(cwd, 'conformance/check.cjs'))
+  copyFileSync(require.resolve('../examples/cases.json'), join(cwd, 'examples/cases.json'))
+  const adapter = require.resolve('../implementations/reader.py')
+  const args = ['conformance/check.cjs', '--group', 'tasks', '--', 'python3', adapter]
+  const output = execFileSync(process.execPath, args, { cwd, encoding: 'utf8' })
+  assert.equal(output.trim(), 'tasks passed (' + cases.tasks.length + ' cases)')
 })
 
 test('The checker rejects missing groups, missing answers and incorrect answers', () => {
@@ -67,6 +83,25 @@ test('A historical query equals a current query on the same prefix', () => {
   }
   assert.deepEqual(answer({ views }).views, answers)
   assert.deepEqual(python({ views }).views, answers)
+})
+
+test('Restoring a missing transaction recovers later views without changing earlier ones', () => {
+  const first = { at: 0, set: { P: { rev: 'P1' }, D: { rev: 'D1', requires: ['P'] } } }
+  const missing = { at: 1, set: { P: { rev: 'P2', result: 'completed' } } }
+  const last = { at: 2, set: { D: { rev: 'D2' } } }
+  const view = {
+    types: { P: 'task', D: 'task' },
+    baseline: 0,
+    latest: 2,
+    queries: [0, 1, 2].map(at => ({ at, read: 'unmet', target: 'D' }))
+  }
+  const views = [
+    { ...view, changes: [first, last] },
+    { ...view, changes: [first, last, missing] }
+  ]
+  const expected = [[['P'], 'unavailable', 'unavailable'], [['P'], [], []]]
+  assert.deepEqual(answer({ views }).views, expected)
+  assert.deepEqual(python({ views }).views, expected)
 })
 
 test('The same task revisions in different project orders can change earlier readiness', () => {

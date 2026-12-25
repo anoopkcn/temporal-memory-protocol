@@ -1,12 +1,12 @@
 # Lorebin integration checks
 
-We ran these checks with [Lorebin](https://github.com/anoopkcn/lorebin) 0.19.1 built locally from commit `a2db3ba`. Lorebin targets [TMP 0.1.0](https://github.com/anoopkcn/temporal-memory-protocol/blob/db25a227a9e7b9f4b3aab51ae83c436012cbeabe/SPECIFICATION.md). Lorebin and TMP use separate version numbers.
+All 10 integration tests passed with [Lorebin 0.20.2](https://github.com/anoopkcn/lorebin/tree/6049d4220e8ca89ac0630edda14c1299751247ab) built from commit `6049d42` with Zig 0.17.1. The [TMP workflow](../.github/workflows/checks.yml) builds that commit in a separate job. Lorebin's [own workflow at that commit](https://github.com/anoopkcn/lorebin/blob/6049d4220e8ca89ac0630edda14c1299751247ab/.github/workflows/tmp.yml) targets the TMP 0.1.0 draft.
 
 ## Scope
 
 The integration checks inspect the current state after each change. Lorebin also exposes an individual memory's timeline with `lorebin timeline ID` and an exact revision with `lorebin show ID --revision HASH`. Those reads cannot establish which revisions of other memories were visible at the same time.
 
-The [view cases](../conformance/README.md#views) in TMP 0.2.0-dev exercise historical project queries in the two example readers. Lorebin 0.19.1 supports current project views only. The checks below cover selected behaviors and make no claim of full conformance to the draft.
+The [view cases](../conformance/README.md#views) in TMP 0.2.0 exercise historical project queries in the two example readers. The Lorebin checks below cover selected current answers. They cannot establish full conformance to TMP 0.2.0.
 
 | Behavior | How the checks exercise it |
 | --- | --- |
