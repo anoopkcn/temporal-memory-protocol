@@ -52,3 +52,9 @@ The [timeline study](research/timelines/README.md) shows one way to reconstruct 
 ## Versions and license
 
 The specification and its examples share one version. See the [compatibility policy](CHANGELOG.md#compatibility), [change history](CHANGELOG.md) and [MIT license](LICENSE).
+
+## Publishing a release
+
+Push a tag such as `v0.3.0` on the commit that declares `0.3.0` in the specification and changelog and includes `releases/v0.3.0.md`. The [release workflow](.github/workflows/release.yml) runs the conformance, documentation and Lorebin checks. When they pass, it publishes a [GitHub Release](https://github.com/anoopkcn/temporal-memory-protocol/releases) with the tagged notes. Rerunning the workflow preserves an existing release.
+
+Tags such as `v0.3.0-rc.1` publish prereleases. GitHub generates the notes if the tag has no matching notes file.

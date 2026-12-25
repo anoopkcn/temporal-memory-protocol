@@ -1,0 +1,50 @@
+name: Publish TMP
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-[0-9a-zA-Z]*'
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    if: github.event.deleted == false
+    uses: ./.github/workflows/checks.yml
+
+  release:
+    needs: checks
+    runs-on: ubuntu-latest
+    concurrency: release-${{ github.ref }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Publish the checked tag on GitHub
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url --jq .url 2>/dev/null; then
+            exit 0
+          fi
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)
+          if [[ "$commit" != "$(git rev-parse HEAD)" ]]; then
+            echo "Tag $tag moved after the checks started." >&2
+            exit 1
+          fi
+          args=(--verify-tag --title "Temporal Memory Protocol ${tag#v}")
+          if [[ "$tag" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          if [[ -s "releases/$tag.md" ]]; then
+            args+=(--notes-file "releases/$tag.md")
+          else
+            args+=(--generate-notes)
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" "${args[@]}"
