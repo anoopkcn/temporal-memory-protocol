@@ -43,6 +43,10 @@ Both readers implement the [example cases](examples/cases.json). They illustrate
 
 Start with the [shared requirements](SPECIFICATION.md#9-implementation-and-conformance). A tool can support [current views alone](SPECIFICATION.md#supported-views) by reading all dependencies from one consistent snapshot. Historical queries also require a way to recover which revisions were visible together at the requested position. Use the [adapter instructions](conformance/README.md) to check the behaviors and views your tool supports.
 
+## Research
+
+The [timeline study](research/timelines/README.md) shows one way to reconstruct earlier views from exact revisions and the order of changes across memories. Other [studies](research/README.md) explore exchange between tools and the decisions agents make with project memory. The prototypes and their storage formats are outside the protocol.
+
 ## Versions and license
 
 The draft and its examples are versioned together. See the [change history](CHANGELOG.md) and [MIT license](LICENSE).
