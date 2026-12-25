@@ -42,6 +42,78 @@ def histories(initial, steps):
     return answers
 
 
+def views(types, baseline, latest, changes, queries):
+    timelines = {key: {} for key in types}
+    positions = {}
+    for change in changes:
+        at = change["at"]
+        if at < baseline or at > latest:
+            continue
+        rows = change["set"]
+        if at in positions:
+            positions[at] = "conflict"
+        elif len(rows) != change.get("size", len(rows)):
+            positions[at] = "unavailable"
+        else:
+            positions[at] = None
+        for key, revision in rows.items():
+            timelines[key][at] = revision
+
+    def answer(query):
+        end = query.get("at", latest)
+        if not baseline <= end <= latest:
+            return "unavailable"
+        for at in range(baseline, end + 1):
+            problem = positions.get(at, "unavailable")
+            if problem:
+                return problem
+
+        def select(key):
+            timeline = timelines.get(key, {})
+            last = max((at for at in timeline if at <= end), default=None)
+            return timeline.get(last)
+
+        kind = query.get("read", "revisions")
+        if kind == "revisions":
+            return {key: record["rev"] for key in types if (record := select(key)) is not None}
+        item = select(query["target"])
+        if item is None:
+            return "absent"
+        if kind == "tags":
+            return item.get("tags", [])
+        if kind == "check":
+            check = item["check"]
+            phase = "in_progress" if check.get("started") else "planned"
+            if check.get("result") is not None:
+                phase = "ended"
+            return [check["id"], phase, check.get("result"), check.get("note")]
+        if kind == "standing":
+            review = item["assessment"]
+            if item["statement"] != review["fact"]:
+                return "historical"
+            note = select(review["note"])
+            if note is None:
+                return "unavailable"
+            return "current" if note["statement"] == review["observation"] else "historical"
+        if kind == "unmet":
+            unmet = []
+            for key in item.get("requires", []):
+                task = select(key)
+                if task is None:
+                    return "unavailable"
+                if task.get("result") != "completed":
+                    unmet.append(key)
+            return unmet
+        if kind == "choice":
+            base = select(item["base"])
+            if base is None:
+                return "unavailable"
+            return rule_choice(base["approval"], item["extends"], item["state"], item.get("fallback"))
+        raise ValueError(kind)
+
+    return [answer(query) for query in queries]
+
+
 def applicability(fact, note, query):
     requirements = {**fact, **query}
     if any(requirements[k] != v for k, v in fact.items()):
@@ -51,6 +123,16 @@ def applicability(fact, note, query):
     if requirements and requirements.keys() <= note.keys():
         return "here"
     return "unknown"
+
+
+def rule_choice(base, bound, state, fallback):
+    if fallback == "block":
+        return "blocked"
+    if base != bound:
+        return "review"
+    if state == "active":
+        return "exception"
+    return "base" if fallback == base else "review"
 
 
 def rules(base, local, steps):
@@ -78,15 +160,8 @@ def rules(base, local, steps):
             accepted.add(step["id"])
             decision = step
         state = {"hold": "paused", "withdraw": "withdrawn"}.get(decision.get("op"), "active")
-        if decision.get("fallback") == "block":
-            choice = "blocked"
-        elif base != local["extends"]:
-            choice = "review"
-        elif state == "active":
-            choice = "exception"
-        else:
-            choice = "base" if decision.get("fallback") == base else "review"
-        answers.append(["applied" if applied else "rejected", state, len(accepted), choice])
+        selected = rule_choice(base, local["extends"], state, decision.get("fallback"))
+        answers.append(["applied" if applied else "rejected", state, len(accepted), selected])
     return answers
 
 
@@ -120,6 +195,7 @@ def relationships(**row):
 
 def answer(groups):
     readers = {
+        "views": views,
         "histories": histories,
         "applicability": applicability,
         "rules": rules,

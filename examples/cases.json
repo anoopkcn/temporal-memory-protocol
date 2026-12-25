@@ -47,6 +47,187 @@
       ]
     }
   ],
+  "views": [
+    {
+      "name": "A single check gains a result and citation only at completion",
+      "types": {"F": "fact", "N": "note"},
+      "baseline": 1, "latest": 4,
+      "changes": [
+        {"at": 1, "set": {"F": {"rev": "F1", "statement": "S", "check": {"id": "A"}}}},
+        {"at": 2, "set": {"F": {"rev": "F2", "statement": "S", "check": {"id": "A", "started": true}}}},
+        {"at": 3, "set": {"N": {"rev": "N1"}}},
+        {"at": 4, "set": {"F": {"rev": "F3", "statement": "S", "check": {"id": "A", "started": true, "result": "succeeded", "note": "N"}}}}
+      ],
+      "queries": [
+        {"read": "check", "target": "F"},
+        {"at": 3, "read": "check", "target": "F"},
+        {"at": 1, "read": "check", "target": "F"},
+        {"at": 2}, {"at": 3}, {"at": 4}, {}
+      ],
+      "expect": [
+        ["A", "ended", "succeeded", "N"],
+        ["A", "in_progress", null, null],
+        ["A", "planned", null, null],
+        {"F": "F2"}, {"F": "F2", "N": "N1"}, {"F": "F3", "N": "N1"}, {"F": "F3", "N": "N1"}
+      ]
+    },
+    {
+      "name": "A null result leaves a check open until an outcome is recorded",
+      "types": {"F": "fact"},
+      "baseline": 0, "latest": 2,
+      "changes": [
+        {"at": 0, "set": {"F": {"rev": "F1", "check": {"id": "A", "result": null, "note": null}}}},
+        {"at": 1, "set": {"F": {"rev": "F2", "check": {"id": "A", "started": true, "result": null}}}},
+        {"at": 2, "set": {"F": {"rev": "F3", "check": {"id": "A", "started": true, "result": "cancelled"}}}}
+      ],
+      "queries": [
+        {"at": 0, "read": "check", "target": "F"},
+        {"at": 1, "read": "check", "target": "F"},
+        {"read": "check", "target": "F"}
+      ],
+      "expect": [
+        ["A", "planned", null, null],
+        ["A", "in_progress", null, null],
+        ["A", "ended", "cancelled", null]
+      ]
+    },
+    {
+      "name": "An unchanged fact depends on the note at the selected position",
+      "types": {"F": "fact", "N": "note"},
+      "baseline": 5, "latest": 7,
+      "changes": [
+        {"at": 5, "set": {
+          "N": {"rev": "N1", "statement": "reading"},
+          "F": {"rev": "F1", "statement": "claim", "assessment": {"fact": "claim", "note": "N", "observation": "reading"}}
+        }},
+        {"at": 6, "set": {"N": {"rev": "N2", "statement": "reading", "tags": ["urgent"]}}},
+        {"at": 7, "set": {"N": {"rev": "N3", "statement": "correction"}}}
+      ],
+      "queries": [
+        {"read": "standing", "target": "F"},
+        {"at": 5, "read": "standing", "target": "F"},
+        {"at": 6, "read": "standing", "target": "F"},
+        {"at": 6, "read": "tags", "target": "N"},
+        {"read": "tags", "target": "N"},
+        {"at": 4}, {"at": 6}, {"at": 7}, {"at": 8}
+      ],
+      "expect": ["historical", "current", "current", ["urgent"], [], "unavailable", {"F": "F1", "N": "N2"}, {"F": "F1", "N": "N3"}, "unavailable"]
+    },
+    {
+      "name": "Fallback authority depends on the base approval at the selected position",
+      "types": {"B": "rule", "L": "rule"},
+      "baseline": 0, "latest": 3,
+      "changes": [
+        {"at": 0, "set": {
+          "B": {"rev": "B1", "approval": "original"},
+          "L": {"rev": "L1", "base": "B", "extends": "original", "state": "active"}
+        }},
+        {"at": 1, "set": {"L": {"rev": "L2", "base": "B", "extends": "original", "state": "paused", "fallback": "original"}}},
+        {"at": 2, "set": {"B": {"rev": "B2", "approval": "revised"}}},
+        {"at": 3, "set": {"L": {"rev": "L3", "base": "B", "extends": "original", "state": "active"}}}
+      ],
+      "queries": [
+        {"read": "choice", "target": "L"},
+        {"at": 1, "read": "choice", "target": "L"},
+        {"at": 0, "read": "choice", "target": "L"},
+        {"at": 2, "read": "choice", "target": "L"}
+      ],
+      "expect": ["review", "base", "exception", "review"]
+    },
+    {
+      "name": "An atomic publication completes a prerequisite and adds its dependent",
+      "types": {"P": "task", "D": "task"},
+      "baseline": 0, "latest": 3,
+      "changes": [
+        {"at": 0, "set": {"P": {"rev": "P1"}}},
+        {"at": 1, "size": 2, "set": {"P": {"rev": "P2", "result": "completed"}, "D": {"rev": "D1", "requires": ["P"]}}},
+        {"at": 2, "set": {"P": {"rev": "P3"}}},
+        {"at": 3, "set": {"D": {"rev": "D2"}}}
+      ],
+      "queries": [
+        {"at": 0}, {"at": 1}, {"at": 2},
+        {"at": 1, "read": "unmet", "target": "D"},
+        {"at": 2, "read": "unmet", "target": "D"},
+        {"read": "unmet", "target": "D"}
+      ],
+      "expect": [{"P": "P1"}, {"P": "P2", "D": "D1"}, {"P": "P3", "D": "D1"}, [], ["P"], []]
+    },
+    {
+      "name": "A removed note is absent and its assessment cannot be confirmed",
+      "types": {"F": "fact", "N": "note"},
+      "baseline": 0, "latest": 2,
+      "changes": [
+        {"at": 0, "set": {"F": {"rev": "F1", "statement": "claim"}}},
+        {"at": 1, "set": {
+          "N": {"rev": "N1", "statement": "reading"},
+          "F": {"rev": "F2", "statement": "claim", "assessment": {"fact": "claim", "note": "N", "observation": "reading"}}
+        }},
+        {"at": 2, "set": {"N": null}}
+      ],
+      "queries": [
+        {}, {"at": 1}, {"at": 0}, {"at": 2},
+        {"at": 0, "read": "tags", "target": "N"},
+        {"at": 1, "read": "tags", "target": "N"},
+        {"read": "tags", "target": "N"},
+        {"at": 1, "read": "standing", "target": "F"},
+        {"read": "standing", "target": "F"}
+      ],
+      "expect": [
+        {"F": "F2"}, {"F": "F2", "N": "N1"}, {"F": "F1"}, {"F": "F2"},
+        "absent", [], "absent", "current", "unavailable"
+      ]
+    },
+    {
+      "name": "A complete baseline excludes earlier records and gaps",
+      "types": {"N": "note"},
+      "baseline": 3, "latest": 4,
+      "changes": [
+        {"at": 1, "set": {"N": {"rev": "N1", "tags": ["old"]}}},
+        {"at": 3, "set": {}}
+      ],
+      "queries": [
+        {"at": 3},
+        {"at": 1, "read": "tags", "target": "N"},
+        {"at": 3, "read": "tags", "target": "N"},
+        {"read": "tags", "target": "N"}
+      ],
+      "expect": [{}, "unavailable", "absent", "unavailable"]
+    },
+    {
+      "name": "A partial transaction has no visible intermediate state",
+      "types": {"P": "task", "D": "task"},
+      "baseline": 0, "latest": 1,
+      "changes": [
+        {"at": 0, "set": {"P": {"rev": "P1"}}},
+        {"at": 1, "size": 2, "set": {"P": {"rev": "P2", "result": "completed"}}}
+      ],
+      "queries": [{"at": 0}, {"at": 1}, {}],
+      "expect": [{"P": "P1"}, "unavailable", "unavailable"]
+    },
+    {
+      "name": "A missing position cannot be filled from the latest revisions",
+      "types": {"N": "note"},
+      "baseline": 0, "latest": 2,
+      "changes": [
+        {"at": 0, "set": {}},
+        {"at": 2, "set": {"N": {"rev": "N2"}}}
+      ],
+      "queries": [{}, {"at": 1}, {"at": 0}],
+      "expect": ["unavailable", "unavailable", {}]
+    },
+    {
+      "name": "Competing transactions cannot be combined",
+      "types": {"R": "rule"},
+      "baseline": 0, "latest": 1,
+      "changes": [
+        {"at": 0, "set": {"R": {"rev": "R1"}}},
+        {"at": 1, "set": {"R": {"rev": "R2"}}},
+        {"at": 1, "set": {"R": {"rev": "R3"}}}
+      ],
+      "queries": [{"at": 1}, {"at": 0}, {}],
+      "expect": ["conflict", {"R": "R1"}, "conflict"]
+    }
+  ],
   "applicability": [
     {"fact": {"site": "studio"}, "note": {"site": "studio", "run": "24"}, "query": {}, "expect": "here"},
     {"fact": {"site": "studio"}, "note": {}, "query": {}, "expect": "unknown"},

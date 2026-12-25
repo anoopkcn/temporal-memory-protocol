@@ -1,8 +1,8 @@
 # Temporal Memory Protocol
 
-**TMP 0.1.0 is an experimental draft.**
+**TMP 0.2.0-dev is an unreleased experimental draft.** The previous draft is [TMP 0.1.0](https://github.com/anoopkcn/temporal-memory-protocol/tree/db25a227a9e7b9f4b3aab51ae83c436012cbeabe).
 
-The Temporal Memory Protocol defines how tools interpret project memories as they change. Two tools reading the same history through the same point, under the same conditions, should agree on which evidence applies, which decisions are in force and which work is complete.
+The Temporal Memory Protocol defines how tools interpret project memories as they change. A memory's timeline follows one item through the project's history. A [project view](SPECIFICATION.md#one-rule-for-every-view) reads the relevant timelines at one shared position. A current query uses the latest accepted position. A historical query supplies an earlier one.
 
 [Read the specification](SPECIFICATION.md) or [run the conformance cases](conformance/README.md).
 
@@ -19,17 +19,18 @@ A team keeps source files for seven days because it expects every export to fini
 
 A reviewer compares the note with the fact and records a consistent result. The next day, a corrected log shows that the export took nine days. The earlier assessment becomes historical. A new assessment can record the contrary evidence. The retention rule remains in force until an authorized decision changes it. If the approval task is cancelled, work that requires its completion stays blocked.
 
-Each memory has a timeline. The [relationship matrix](SPECIFICATION.md#4-relationships) gives each ordered pair of types a meaning. The [five-step example](SPECIFICATION.md#1-a-history-in-five-steps) shows what a reader can conclude after each change.
+The fact itself stayed the same when the note changed. To recover the reviewer's original conclusion, read both memories at the position of the review. The [five-step example](SPECIFICATION.md#1-a-history-in-five-steps) shows what a reader can conclude after each change. The [relationship matrix](SPECIFICATION.md#4-relationships) gives each ordered pair of types a meaning.
 
 ## Try it
 
-Run the [JavaScript reader](implementations/reader.cjs) from this directory with Node.js. The command uses only built-in modules.
+Run the [JavaScript reader](implementations/reader.cjs) from this directory with Node.js. Both commands use only built-in modules.
 
 ```sh
 node conformance/check.cjs
+node conformance/check.cjs --group views
 ```
 
-To compare two approaches, run the [Python reader](implementations/reader.py) and the cross-checks. The JavaScript reader updates its state after each change. The Python reader examines earlier events to answer history questions.
+The second command runs just the [view cases](conformance/README.md#views). The JavaScript reader replays transactions through the selected position. The [Python reader](implementations/reader.py) selects revisions from individual timelines. Run both approaches against the same questions with these commands.
 
 ```sh
 node conformance/check.cjs -- python3 implementations/reader.py
@@ -40,6 +41,8 @@ Both readers implement the [example cases](examples/cases.json). They illustrate
 
 ## Implement TMP
 
-Start with the [shared requirements](SPECIFICATION.md#9-implementation-and-conformance). Choose the behaviors and views your tool can support. Then use the [adapter instructions](conformance/README.md) to compare your answers with the examples. Your tool can use its own storage, transport and APIs.
+Start with the [shared requirements](SPECIFICATION.md#9-implementation-and-conformance). A tool can support [current views alone](SPECIFICATION.md#supported-views) by reading all dependencies from one consistent snapshot. Historical queries also require a way to recover which revisions were visible together at the requested position. Use the [adapter instructions](conformance/README.md) to check the behaviors and views your tool supports.
+
+## Versions and license
 
 The draft and its examples are versioned together. See the [change history](CHANGELOG.md) and [MIT license](LICENSE).

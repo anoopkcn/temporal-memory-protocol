@@ -50,3 +50,41 @@ test('Stopping at any history step reproduces the answers up to that point', () 
   assert.deepEqual(answer({ histories }).histories, snapshots)
   assert.deepEqual(python({ histories }).histories, snapshots)
 })
+
+test('A historical query equals a current query on the same prefix', () => {
+  const { input, expected } = prepare(['views'])
+  const views = []
+  const answers = []
+  for (const [i, example] of input.views.entries()) {
+    const { baseline, latest, changes, queries } = example
+    for (const [j, { at = latest, ...question }] of queries.entries()) {
+      if (at < baseline || at > latest) continue
+      const prefix = changes.filter(change => change.at <= at).reverse()
+      views.push({ ...example, latest: at, changes: prefix, queries: [question, { ...question, at }] })
+      const result = expected.views[i][j]
+      answers.push([result, result])
+    }
+  }
+  assert.deepEqual(answer({ views }).views, answers)
+  assert.deepEqual(python({ views }).views, answers)
+})
+
+test('The same task revisions in different project orders can change earlier readiness', () => {
+  const link = { D: { rev: 'D2', requires: ['P'] } }
+  const complete = { P: { rev: 'P2', result: 'completed' } }
+  const views = [[link, complete], [complete, link]].map(([first, second]) => ({
+    types: { P: 'task', D: 'task' },
+    baseline: 0,
+    latest: 2,
+    changes: [
+      { at: 0, set: { P: { rev: 'P1' }, D: { rev: 'D1' } } },
+      { at: 1, set: first },
+      { at: 2, set: second }
+    ],
+    queries: [{ at: 1, read: 'unmet', target: 'D' }, { read: 'unmet', target: 'D' }, {}]
+  }))
+  const final = { P: 'P2', D: 'D2' }
+  const expected = [[['P'], [], final], [[], [], final]]
+  assert.deepEqual(answer({ views }).views, expected)
+  assert.deepEqual(python({ views }).views, expected)
+})

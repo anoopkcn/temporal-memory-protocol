@@ -15,7 +15,7 @@ function split(group, row) {
     })
     return [input, steps.map(step => step.expect)]
   }
-  const { expect, ...input } = row
+  const { name, expect, ...input } = row
   return [input, expect]
 }
 

@@ -30,30 +30,43 @@ function changeApproval(rule, change) {
 
 function history(initial) {
   const items = new Map()
+  const assessments = new Map()
   const ids = new Set()
-  function publish(id, type) {
+  function reserve(id) {
     assert.ok(id && !ids.has(id))
     ids.add(id)
-    const item = { type, statement: id, state: type === 'task' ? 'open' : type === 'rule' ? 'active' : 'current' }
-    items.set(id, item)
-    return item
+  }
+  function publish(id, type) {
+    reserve(id)
+    const state = type === 'task' ? 'open' : type === 'rule' ? 'active' : 'current'
+    items.set(id, { type, statement: id, state })
   }
   for (const [id, type] of Object.entries(initial)) publish(id, type)
 
   function read(id) {
+    const assessment = assessments.get(id)
+    if (assessment) {
+      if (assessment.withdrawn) return 'withdrawn'
+      for (const [endpoint, statement] of assessment.references) {
+        if (read(endpoint) !== 'current' || items.get(endpoint).statement !== statement) return 'historical'
+      }
+      return 'current'
+    }
     const item = items.get(id)
     assert.ok(item, id)
     if (item.successor && item.state !== 'withdrawn') return 'replaced'
-    if (item.type === 'assessment' && item.state === 'current') {
-      for (const [endpoint, statement] of item.references) {
-        if (read(endpoint) !== 'current' || items.get(endpoint).statement !== statement) return 'historical'
-      }
-    }
     return item.state
   }
 
   function apply(change) {
     const { op, target, id, note, judgment, result } = change
+    const assessment = assessments.get(target)
+    if (assessment) {
+      assert.equal(op, 'withdraw')
+      assert.ok(!assessment.withdrawn)
+      assessment.withdrawn = true
+      return
+    }
     const item = items.get(target)
     assert.ok(item, target)
     if (op === 'assess') {
@@ -63,13 +76,13 @@ function history(initial) {
       assert.equal(read(note), 'current')
       assert.ok(['consistent', 'contrary', 'inconclusive'].includes(judgment))
       const references = [target, note].map(key => [key, items.get(key).statement])
-      Object.assign(publish(id, 'assessment'), { references, judgment })
+      reserve(id)
+      assessments.set(id, { references, judgment, withdrawn: false })
     } else if (op === 'revise' || op === 'tag') {
       assert.equal(read(target), 'current')
       assert.ok(['note', 'fact'].includes(item.type))
       if (op === 'revise') {
-        assert.ok(id && !ids.has(id))
-        ids.add(id)
+        reserve(id)
         item.statement = id
       }
     } else if (op === 'supersede') {
@@ -91,9 +104,8 @@ function history(initial) {
       assert.equal(item.successor, undefined)
       assert.notEqual(item.state, 'withdrawn')
       if (item.type === 'rule') {
-        if (id) assert.ok(!ids.has(id))
+        if (id) reserve(id)
         assert.ok(changeApproval(item, change))
-        if (id) ids.add(id)
       } else {
         assert.equal(op, 'withdraw')
         assert.notEqual(item.type, 'task')
@@ -105,19 +117,66 @@ function history(initial) {
   return { apply, read }
 }
 
+function views({ baseline, latest, changes, queries }) {
+  const positions = new Map()
+  for (const change of changes) {
+    positions.set(change.at, positions.has(change.at) ? null : change)
+  }
+  return queries.map(({ at = latest, read = 'revisions', target }) => {
+    if (at < baseline || at > latest) return 'unavailable'
+    const records = new Map()
+    for (let position = baseline; position <= at; position++) {
+      const change = positions.get(position)
+      if (change === undefined) return 'unavailable'
+      if (change === null) return 'conflict'
+      const writes = Object.entries(change.set)
+      if (change.size !== undefined && change.size !== writes.length) return 'unavailable'
+      for (const [id, revision] of writes) {
+        if (revision === null) records.delete(id)
+        else records.set(id, revision)
+      }
+    }
+    if (read === 'revisions') return Object.fromEntries([...records].map(([id, r]) => [id, r.rev]))
+    const item = records.get(target)
+    if (!item) return 'absent'
+    if (read === 'tags') return item.tags ?? []
+    if (read === 'check') {
+      const { id, started, result = null, note = null } = item.check
+      const phase = result !== null ? 'ended' : started ? 'in_progress' : 'planned'
+      return [id, phase, result, note]
+    }
+    if (read === 'standing') {
+      const { fact, note, observation } = item.assessment
+      if (item.statement !== fact) return 'historical'
+      if (!records.has(note)) return 'unavailable'
+      return records.get(note).statement === observation ? 'current' : 'historical'
+    }
+    if (read === 'unmet') {
+      const required = item.requires ?? []
+      if (required.some(id => !records.has(id))) return 'unavailable'
+      return required.filter(id => records.get(id).result !== 'completed')
+    }
+    if (read === 'choice') {
+      const base = records.get(item.base)
+      return base ? ruleChoice(base.approval, item) : 'unavailable'
+    }
+    throw new Error('Unknown view query ' + read)
+  })
+}
+
+function ruleChoice(base, rule) {
+  if (rule.fallback === 'block') return 'blocked'
+  if (base !== rule.extends) return 'review'
+  if (rule.state === 'active') return 'exception'
+  return rule.fallback === base ? 'base' : 'review'
+}
+
 function ruleTrace(base, local, steps) {
   const ids = new Set()
   const rule = { ...local, state: 'active' }
 
   function observe(outcome) {
-    const { state, fallback } = rule
-    let choice = 'review'
-    if (fallback === 'block') choice = 'blocked'
-    else if (base === local.extends) {
-      if (state === 'active') choice = 'exception'
-      else if (fallback === base) choice = 'base'
-    }
-    return [outcome, state, ids.size, choice]
+    return [outcome, rule.state, ids.size, ruleChoice(base, rule)]
   }
 
   const rows = []
@@ -149,6 +208,7 @@ const allowed = {
 }
 
 const readers = {
+  views,
   histories({ initial, steps }) {
     const view = history(initial)
     return steps.map(step => {

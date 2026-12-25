@@ -1,10 +1,12 @@
-# Lorebin and TMP 0.1.0
+# Lorebin integration checks
 
-[Lorebin](https://github.com/anoopkcn/lorebin) stores project memories and exposes them through a command-line interface. The checks here target the local 0.19.0 build at commit `4cd65cc`. Lorebin and TMP use separate version numbers.
+We ran these checks with [Lorebin](https://github.com/anoopkcn/lorebin) 0.19.1 built locally from commit `a2db3ba`. Lorebin targets [TMP 0.1.0](https://github.com/anoopkcn/temporal-memory-protocol/blob/db25a227a9e7b9f4b3aab51ae83c436012cbeabe/SPECIFICATION.md). Lorebin and TMP use separate version numbers.
 
 ## Scope
 
-Lorebin reads and writes the current project view. The integration checks inspect each state as the example runs. Reconstructing an arbitrary earlier project view from the finished history remains outside this implementation's scope.
+The integration checks inspect the current state after each change. Lorebin also exposes an individual memory's timeline with `lorebin timeline ID` and an exact revision with `lorebin show ID --revision HASH`. Those reads cannot establish which revisions of other memories were visible at the same time.
+
+The [view cases](../conformance/README.md#views) in TMP 0.2.0-dev exercise historical project queries in the two example readers. Lorebin 0.19.1 supports current project views only. The checks below cover selected behaviors and make no claim of full conformance to the draft.
 
 | Behavior | How the checks exercise it |
 | --- | --- |

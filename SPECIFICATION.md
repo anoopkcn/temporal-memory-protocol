@@ -1,8 +1,10 @@
 # Temporal Memory Protocol
 
-**Version 0.1.0, experimental draft**
+**Version 0.2.0-dev, unreleased experimental draft**
 
 The Temporal Memory Protocol (TMP) defines how tools interpret project memories as they change. Given the same accepted history, the same point in that history and the same conditions, two readers should agree on which statements are current, which evidence applies, which decisions are in force and which prerequisites have been met.
+
+A memory's timeline follows the accepted changes to that memory. A project view shows the state of all relevant memories at one position in the project's accepted history. The current view uses the latest position. Tools can support current views alone or also answer queries at earlier positions.
 
 This draft specifies the memory model. A tool can store it in files, tables or an event log. Transport, storage layout, authentication, search ranking and the syntax of a public exchange format are outside this draft. The [conformance cases](examples/cases.json) illustrate selected requirements. Their JSON notation is for testing only.
 
@@ -18,11 +20,11 @@ A studio keeps source files for seven days. The policy assumes that every export
 | 4 | The policy owner places the studio rule on hold. | Automatic selection for the studio needs an explicit fallback decision. The observation and both comparisons remain accessible. |
 | 5 | The team cancels the task to authorize a cleanup change. | The task ended. Work requiring that authorization still lacks its prerequisite. |
 
-A reader asking about step 1 must see the evidence as it stood then. Later corrections can explain why that evidence is no longer current.
+The fact's timeline stays unchanged between steps 1 and 2. The assessment changes standing because the note changed. Even after step 5, a query through step 1 reports the original comparison as `current`. A query through step 2 reports it as `historical`. Both answers use the same assessment on the fact.
 
 ## 2. Identity and time
 
-A project is a namespace for memory and action identifiers. An identifier is opaque, unique within its namespace and never reused. A reference across projects includes the originating project. A memory has one stable identifier, one immutable type, a sequence of content revisions, outgoing links and one timeline.
+A project is a namespace for memory and action identifiers. An identifier is opaque, unique within its namespace and never reused. A reference across projects includes the originating project. A memory has one stable identifier, one immutable type, successive revisions and one timeline.
 
 A writer must preserve the distinctions below. One identifier can serve several roles when the corresponding items always begin together.
 
@@ -31,15 +33,41 @@ A writer must preserve the distinctions below. One identifier can serve several 
 | Memory | The continuing item | A distinct item gets a new identity. |
 | Statement | The exact content that someone asserted or approved | A substantive revision creates a new statement. |
 | Action | A particular occurrence, such as a comparison or hold | Each new occurrence gets its own identity. |
-| Generation | The accepted state a writer read before a change | Every accepted change advances it, including timeline activity. |
+| Memory revision | The exact published state of one memory, including its statement, outgoing links, metadata and action data at that point | A change to that state creates a revision even when the statement stays the same. |
+| Generation | The accepted state of one memory against which a writer checks a request | Each accepted change to that memory advances its generation. |
+| Project position | A boundary in the project's accepted history | Each accepted transaction advances the project by one position, however many memories it affects. |
 
 Content includes the text, subject, structured values, units, observed conditions and other information that determines meaning. An issuer can also provide labels, citations and provenance. Tags, display names and unrelated activity leave the statement unchanged. Changing a number, condition, criterion or substantive wording requires a new statement. If a reader cannot establish that an edit preserved meaning, it must withhold current use of the old comparison until review. Identical text published again after withdrawal receives a fresh identity.
 
-A project supplies a stable order of accepted changes. Each change records an actor, a recording time, its affected item and enough information to identify the versions it concerns. Readers reconstruct a view by applying the prefix through the requested position, including only changes accepted by then. An observation can describe an earlier occurrence. Its occurrence time never moves a later correction into an earlier prefix. Equal wall-clock timestamps do not break ties. Use the accepted order.
+### Accepted changes
+
+The project authority accepts changes in a stable order. A transaction is the set of changes it accepts together. All its effects become visible together. Each transaction establishes one position in that history. Separate transactions have distinct, ordered positions, even when their timestamps match. A position can be implicit. For example, a consistent snapshot of the authority's current state establishes the latest position for a query.
+
+A memory's timeline consists of the accepted changes to that memory in project order. Each change must identify the actor, recording time, affected memory and versions involved. For each affected memory, the transaction must determine one resulting revision or record its removal. Changes accepted together share a position across timelines. The [views a tool supports](#supported-views) determine which positions it must be able to recover.
+
+An answer about one memory can change when a dependency changes. This requires no new revision of the first memory. For example, completing a prerequisite can make a task ready without changing the dependent task's timeline.
+
+The order across timelines matters. Suppose a team adds a prerequisite to a task and completes that prerequisite in separate transactions. If the link comes first, the task is blocked between the transactions. If completion comes first, the task never waits for that prerequisite. Both histories end with the same task revisions.
+
+Before accepting a transaction, the authority must check permission, target identities, the expected generation of each affected memory and any statement or approval references on which the operation depends. A stale or invalid request has no effect. Retrying an accepted request must never apply it again. Neither rejection nor replay advances the position.
+
+An observation can describe an earlier occurrence. Its occurrence time never moves a later correction into an earlier position.
 
 For example, a log recorded on Friday can correct a reading taken on Monday. A query through Wednesday still returns the earlier reading. A query through Friday can show the correction and identify the original as historical.
 
-Before applying a change, the authority must check permission, target identities, the expected generation of each affected item and any statement or approval references on which the operation depends. Acceptance is atomic. A stale or invalid request has no effect. A repeated request must never apply the same change twice. A reader missing part of the relevant history reports `unavailable`. A reader with incompatible accepted alternatives reports `conflict`. Neither condition permits guessing a winner from a timestamp.
+### One rule for every view
+
+For a given question and conditions, the following procedure defines the answer.
+
+1. Select the requested project position, inclusive. If the request omits the position, select the latest accepted position once for the whole query.
+2. For each relevant memory, find its last change through that position. Use the resulting revision. If the memory has yet to be published or that change removed it, the memory is absent. A removed identifier remains retired.
+3. Evaluate the question under the supplied conditions using the links, actions and other state visible at that position. Resolve every dependency in the same view. An explicit reference to an earlier statement, action or revision keeps its original target. No reference can introduce a later change into the answer.
+
+The answer must equal the result of applying the accepted transactions in order through that position. If the reader accepts explicit positions, a current query must agree with the same query naming the latest position it selected. Appending transactions must leave the answer at any fixed earlier position unchanged for the same question and conditions. In sections 3 through 8, `current` means current at the selected position.
+
+A reader can start from a known state at a baseline position and apply later transactions through the selected position. Earlier events recorded in individual timelines do not by themselves establish earlier project views.
+
+A reader must distinguish known absence from missing information. When it cannot establish a required position, transaction member or revision, it must report `unavailable`. Incompatible accepted alternatives require `conflict`. Neither condition permits guessing a winner from a timestamp. A gap after the requested position does not invalidate an otherwise complete earlier view.
 
 ## 3. Four memory types
 
@@ -76,11 +104,14 @@ These properties refine an existing link. A writer must reject a property outsid
 
 Citations can identify sources, including exact versions, without asserting a typed relationship. No link automatically creates a judgment, closes work or authorizes a rule. Reject self-links and cycles of prerequisites, rule extensions or replacements.
 
-### Revision, replacement and withdrawal
+Adding, changing or removing a link changes the source memory's revision. Use the outgoing links and properties of the selected source revision for both forward and reverse lookups. The `revision` property on `supports` identifies the fact's statement. A metadata change to that fact leaves the pin intact.
+
+### Revision, replacement, withdrawal and removal
 
 - A revision expresses a change within one memory. Keep the prior statement addressable.
 - A replacement names a distinct successor of the same type. The subjects and condition maps must match. A new measurement can revisit an old one without replacing it.
 - A withdrawal ends the issuer's endorsement of one identified statement, assessment or rule approval. It needs no successor. Record it on the target's timeline, or on its fact's timeline for an assessment. Preserve the target and the reason when given. Withdrawal is terminal for that identity.
+- If a tool supports removal, the removal ends the memory's presence in later views. Preserve its effect at the removal position and the earlier revisions needed for supported views. Withdrawal leaves the memory present with its withdrawal recorded. Removal cannot reverse an accepted replacement or authorize a fallback.
 
 A corrected measurement in a different environment cannot supersede the old note across scopes. Withdraw the mislabeled statement and identify the corrected note in the withdrawal. A `revisits` link can preserve the connection between runs.
 
@@ -88,13 +119,24 @@ Resolve accepted replacements before testing whether an item is usable. Follow t
 
 ## 5. The shared timeline
 
-An action belongs to one memory and identifies the statement it concerns. Individual actions can be cited. The timeline preserves the accepted order of creation, starts, completions and later decisions. A compact implementation that stores a single action with several timestamps must preserve enough ordering information to reconstruct intermediate views.
+An action belongs to one memory and identifies the statement it concerns. Individual actions can be cited. An action can span several accepted changes while retaining one identity. For every supported view, preserve when each phase took effect and which data was visible then. A reader must exclude values supplied only in a later phase.
 
 | Phase at the requested position | Condition |
 | --- | --- |
 | Planned | Created, with no start or ending |
 | In progress | Started, with no ending |
 | Ended | Succeeded, failed or was cancelled |
+
+For example, consider one check on a fact. The check starts before a note is published. Only completion supplies a result and cites the note.
+
+| Position | Accepted change | Fact revision | Check visible at this position |
+| --- | --- | --- | --- |
+| 1 | Plan the check. | F1 | Planned, with no result. |
+| 2 | Start the check. | F2 | In progress, with no result. |
+| 3 | Publish note N. | F2 | In progress. The note exists but the check has no citation yet. |
+| 4 | Complete the check and cite N. | F3 | Ended, with the result and citation. |
+
+The fact's statement stays the same throughout. A compact representation can store one action if it preserves these distinctions.
 
 A plan may carry a due time, a condition to watch or a prerequisite. A changed-value trigger requires a known value different from its baseline. A missing value leaves it waiting. A due date never bypasses an unmet trigger. A planned action can be cancelled before it starts. An instantaneous action starts and ends in one accepted change.
 
@@ -178,9 +220,15 @@ A conformance claim must name the TMP version, the operations the tool supports 
 
 All implementations must preserve the distinctions in sections 2 through 5 for the memories they handle. These include the identity of a statement, the direction of a link, the order of changes and the difference between executing an action and its consequences. A writer must enforce the acceptance rules in section 2. The project supplies permissions and a single authority orders accepted changes.
 
-A current view uses the entire accepted history. A historical view uses only the changes through the requested position. For a supported view, a reader must give the same answer as applying those changes in order. A tool limited to the current view must report an unsupported historical request. It must never silently substitute the latest state.
+All readers follow the [same view rule](#one-rule-for-every-view). For each supported view, a reader must establish that the relevant changes belong to the same accepted history and that each relevant transaction is complete. Matching timestamps, positions or counts alone cannot establish that changes from different sources belong together. A reader can rely on a single authoritative store or verify that information during exchange.
 
-Distinguish an unsupported operation from an answer that is unavailable because part of the history is missing. If an unknown action could affect the answer, report the limitation. Never ignore the action and present the previous state as current.
+### Supported views
+
+**Current views.** A reader can answer from one consistent snapshot, including all dependencies. A current-only tool need not store a project position on each timeline entry, expose position identifiers or retain a replayable project history. It must preserve the information its operations require, including prior statements, cited actions and the effects of replacements and removals. A writer must still enforce generation checks, prevent identifier reuse and recognize retries.
+
+**Historical views.** State which earlier positions and operations the reader supports. For each such position it must recover the revisions, removals and action phases visible together there. It can use consistent snapshots or a known baseline and the complete ordered transactions through that position. TMP requires no separate project journal. An individual timeline or an exact revision of one memory alone cannot establish which revisions of its dependencies were visible.
+
+Report an unsupported query as such. If a supported query lacks required information, report `unavailable`. If an unknown action could affect the answer, report the limitation. Never substitute the latest state for a requested earlier view or ignore an action and present the previous state as current.
 
 ### Supported behaviors
 
