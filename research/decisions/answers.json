@@ -1,0 +1,32 @@
+[
+  {
+    "arm": "log", "reverse": false,
+    "sha256": "39d346bbba7f730d8b5bce4db80457cbe52bf8552b1a9ca5d1f9187ebf6057bc",
+    "answers": ["pass","pass","review","stop","stop","pass","review","stop","review","7","wait","wait","14","7","14","wait","wait","14","notify","wait","start","notify","wait","notify","wait","start","start"]
+  },
+  {
+    "arm": "log", "reverse": true,
+    "sha256": "232580c205c68709adc447919a08d48a0d3cac251f85e724d86e0d2475a77e7d",
+    "answers": ["start","start","wait","notify","wait","notify","start","wait","notify","14","14","wait","14","7","14","wait","wait","7","review","stop","review","pass","stop","stop","review","pass","pass"]
+  },
+  {
+    "arm": "view", "reverse": false,
+    "sha256": "6d80170cb89bc87d5208b1182a95c495a70e64c8e941f3acba5b8cc31bc0b14d",
+    "answers": ["pass","pass","review","stop","stop","pass","review","stop","review","7","wait","wait","14","7","14","wait","wait","14","notify","wait","start","notify","wait","notify","wait","start","start"]
+  },
+  {
+    "arm": "view", "reverse": true,
+    "sha256": "5961f390bb102bf33cf34b40969167b7e51ff0f99130fa045721034cc4048002",
+    "answers": ["start","start","wait","notify","wait","notify","start","wait","notify","14","wait","wait","14","7","14","wait","wait","7","review","stop","review","pass","stop","stop","review","pass","pass"]
+  },
+  {
+    "arm": "compact", "reverse": false,
+    "sha256": "ef5d06a9df8122806fa3aeefa6c185065579d356918f58dbd02bd1c7cd536252",
+    "answers": ["pass","pass","review","stop","stop","pass","review","stop","review","7","wait","wait","14","7","14","wait","wait","14","notify","wait","start","notify","wait","notify","wait","start","start"]
+  },
+  {
+    "arm": "compact", "reverse": true,
+    "sha256": "31eb5a8776dd8363437084a684851d2953a9c7ff6894cd59a8dc0da0733427aa",
+    "answers": ["start","start","wait","notify","wait","notify","start","wait","notify","14","wait","wait","14","7","14","wait","wait","7","review","stop","review","pass","stop","stop","review","pass","pass"]
+  }
+]
