@@ -198,6 +198,7 @@ test('Lorebin distinguishes closure triggers from task prerequisites', t => {
 
 test('Lorebin applies the relationship matrix and property restrictions', t => {
   const { run, read } = project(t)
+  const hasLink = read('help').commands.some(({ command }) => command === 'link')
   for (const [index, row] of examples.relationships.entries()) {
     const { from, to, properties = [], expect } = row
     const scope = ['--subject', 'pair.' + index]
@@ -206,7 +207,9 @@ test('Lorebin applies the relationship matrix and property restrictions', t => {
     const target = run('add', 'Target ' + index, '--type', to, ...scope)
     const pin = properties.includes('revision') ? '@' + read('timeline', target).statement : ''
     const flags = properties.filter(property => property !== 'revision').map(property => '--' + property)
-    const preview = () => read('link', source, target + pin, ...flags, '--dry-run')
+    const preview = () => hasLink
+      ? read('link', source, target + pin, ...flags, '--dry-run')
+      : JSON.parse(run('edit', source, '--link', target + pin, ...flags.flatMap(flag => [flag, target + pin]), '--dry-run', '--json')).links[0]
     if (expect === null) {
       assert.throws(preview, error => error.status === 2 && JSON.parse(error.stderr).error.code === 'UsageError', JSON.stringify(row))
     } else {
